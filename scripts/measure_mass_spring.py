@@ -38,9 +38,43 @@ def print_ipc(net) -> None:
               + f"   total {c.total:8.4f}   eps {c.epsilon:.2e}")
 
 
+SCALES = (1.0, 2.0, 5.0, 10.0)
+
+
+def _validity_text(v) -> str:
+    return (f"shortest {v.min_length_ratio:.3f}  step change {v.step_change:.2e}  "
+            + ("valid" if v.valid else "INVALID"))
+
+
+def print_scales(name: str, net) -> None:
+    """Scores at several input scales (docs/design/2026-12-06-input-scales.md)."""
+    u_mc = tasks.uniform_inputs(tasks.MC_INPUT_SEED, -1.0, 1.0)
+    u_na = tasks.uniform_inputs(tasks.NARMA2_INPUT_SEED, 0.0, 0.5)
+    u_ipc, u_sur = ipc.inputs()
+    print(f"input scales, {name}:")
+    for s in SCALES:
+        print(f"  scale {s:g}")
+        x = massspring.simulate(net, np.multiply(u_mc, s))
+        v = massspring.validity(net, np.multiply(u_mc, s), tasks.WASHOUT, lengths=x)
+        score = f"memory capacity {tasks.memory_capacity(x, u_mc).total:.6f}" if v.valid else "memory capacity -"
+        print(f"    {score:28s} {_validity_text(v)}")
+        x = massspring.simulate(net, np.multiply(u_na, s))
+        v = massspring.validity(net, np.multiply(u_na, s), tasks.WASHOUT, lengths=x)
+        score = f"NARMA2 NMSE {tasks.narma2_nmse(x, u_na):.6f}" if v.valid else "NARMA2 NMSE -"
+        print(f"    {score:28s} {_validity_text(v)}")
+        x = massspring.simulate(net, np.multiply(u_ipc, s))
+        v = massspring.validity(net, np.multiply(u_ipc, s), ipc.WASHOUT, lengths=x)
+        print(f"    {'capacity input':28s} {_validity_text(v)}")
+        if v.valid:
+            c = ipc.capacity(x, u_ipc, u_sur)
+            print("    capacity " + "  ".join(f"d{d} {val:.4f}" for d, val in c.by_degree.items())
+                  + f"   total {c.total:.4f}   eps {c.epsilon:.2e}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--ipc", action="store_true", help="also measure information processing capacity (slow)")
+    parser.add_argument("--scales", action="store_true", help="also measure both networks at several input scales (slow)")
     args = parser.parse_args()
     net = massspring.make_network(tasks.NETWORK_SEED)
     r = tasks.run_all(lambda u: massspring.simulate(net, u))
@@ -67,6 +101,9 @@ def main() -> None:
     print(f"NARMA2 NMSE        body {rh.narma2_body:.6f}")
     if args.ipc:
         print_ipc(net)
+    if args.scales:
+        print_scales("first network", net)
+        print_scales("network with the settings of Hauser et al. 2011", h)
 
 
 if __name__ == "__main__":

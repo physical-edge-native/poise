@@ -85,4 +85,95 @@ The input scale is a property of how the body is driven, not of the body, and no
 
 ## Results
 
-(Added after measuring.)
+Measured on 2026-12-06 with `uv run python scripts/measure_mass_spring.py --scales`. Nothing in the setup above
+was changed after measuring. The tests store the values named in "Checks".
+
+### Validity
+
+23 of the 24 runs are valid. **One is invalid**: the network with the Hauser settings, information processing
+capacity input, s = 10. One spring shrinks to 20.0 % of its rest length, and halving the step changes the
+lengths by 8.9 % of the largest stretch, so it breaks both conditions. Its capacity was not computed.
+
+| Network | Input | s = 1 | s = 2 | s = 5 | s = 10 |
+|---|---|---|---|---|---|
+| first | memory capacity | 0.938 / 2.9e-3 | 0.862 / 3.0e-3 | 0.601 / 3.0e-3 | 0.489 / 3.5e-3 |
+| first | NARMA2 | 0.974 / 7.3e-4 | 0.930 / 6.1e-4 | 0.746 / 1.7e-4 | 0.494 / 4.0e-4 |
+| first | capacity | 0.917 / 2.5e-3 | 0.817 / 2.4e-3 | 0.560 / 1.9e-3 | 0.384 / 3.3e-3 |
+| Hauser settings | memory capacity | 0.905 / 9.7e-4 | 0.826 / 9.3e-4 | 0.673 / 8.5e-4 | 0.418 / 1.2e-3 |
+| Hauser settings | NARMA2 | 0.886 / 1.2e-4 | 0.763 / 4.5e-4 | 0.539 / 4.6e-4 | 0.524 / 3.8e-4 |
+| Hauser settings | capacity | 0.883 / 9.6e-4 | 0.776 / 9.6e-4 | 0.516 / 9.5e-4 | **0.200 / 8.9e-2 (invalid)** |
+
+Each cell: shortest spring / rest length, then the length change when the step is halved as a fraction of the
+largest stretch. Limits: at least 0.25, and at most 1e-2.
+
+### Memory capacity and NARMA2
+
+| Readout on | s = 1 | s = 2 | s = 5 | s = 10 |
+|---|---|---|---|---|
+| first network, memory capacity | 5.74 | 5.31 | 3.81 | 2.42 |
+| network with the Hauser settings, memory capacity | 3.23 | 1.78 | 0.86 | 0.21 |
+| first network, NARMA2 NMSE | 0.347 | 0.330 | 0.701 | 0.636 |
+| network with the Hauser settings, NARMA2 NMSE | 0.396 | 1.264 | 0.304 | 0.295 |
+
+Baselines, the same at every scale: current input only 0.03 and 0.401; D-val 30.00 and 0.153; P3 5.03 and
+0.004 (memory capacity and NARMA2 NMSE).
+
+### Information processing capacity
+
+| Network | s | Degree 1 | Degree 2 | Degree 3 | Total | ε |
+|---|---|---|---|---|---|---|
+| first | 1 | 9.176 | 2.046 | 0.004 | 11.226 | 6.5e-4 |
+| first | 2 | 8.361 | 1.940 | 0.004 | 10.306 | 6.5e-4 |
+| first | 5 | 6.901 | 0.954 | 0.003 | 7.857 | 7.1e-4 |
+| first | 10 | 5.822 | 0.934 | 0.006 | 6.763 | 8.3e-4 |
+| Hauser settings | 1 | 8.126 | 0.606 | 0 | 8.732 | 8.1e-4 |
+| Hauser settings | 2 | 7.323 | 0.570 | 0 | 7.893 | 7.8e-4 |
+| Hauser settings | 5 | 6.328 | 0.403 | 0 | 6.731 | 8.9e-4 |
+| Hauser settings | 10 | invalid | | | | |
+
+The first network's values at s = 1 and 2 are the same as those measured at amplitudes 1 and 2 in #13, as
+required.
+
+### Against the expectations written before measuring
+
+- **Validity: one run fewer than expected.** The expectation was that all 24 runs would be valid, and it named
+  the network with the Hauser settings under the memory-capacity and capacity inputs at s = 10 as the closest to
+  the limit. The capacity run there (20,200 samples) broke both conditions. The memory-capacity run with the
+  same input distribution (3200 samples) stayed valid, at 0.418. So the longer run reached a deformation that
+  the shorter one did not.
+- **Memory capacity fell with scale in both networks, as expected**: by a factor of 2.4 in the first network
+  and 15 in the network with the Hauser settings between s = 1 and 10.
+- **No degree-3 capacity appeared, against the expectation for s = 10.** The first network's degree 3 stayed at
+  0.003–0.006, which is the chance level that the input-only baseline also shows (0.002). The network with the
+  Hauser settings had exactly 0 at degree 3 at every valid scale. Degree 2 *fell* with scale in both networks.
+  Larger inputs reduced capacity at every degree. They did not move it from degree 1 to higher degrees.
+- **NARMA2 did not improve in the first network, against the expectation.** It got slightly better at s = 2
+  (0.330) and then worse than the input-only baseline at s = 5 and 10 (0.70 and 0.64 against 0.401).
+- **NARMA2 did improve in the network with the Hauser settings at s = 5 and 10**, as expected (0.30 and 0.29
+  against 0.40 at s = 1), but its degree-2 and degree-3 capacity did not rise, against the expectation. At
+  s = 2 its error was 1.26, worse than predicting the mean of the target.
+- **Neither body comes near D-val (0.153) or P3 (0.004) at any scale, as expected.**
+
+### What it shows
+
+- Within the range where the model is valid, larger input forces do not turn either body into a better
+  nonlinear processor for a linear readout. The materials' cubic terms are excited more, as #30 found, but
+  this does not show up as degree-2 or degree-3 capacity. What larger inputs do is cost linear memory.
+- The best NARMA2 error of any body at any scale (0.295, network with the Hauser settings, s = 10) is still
+  about twice D-val's error and 70 times P3's.
+- The result that the bodies do worse than short windows of past inputs (`2026-11-27-delayed-input-baseline.md`)
+  holds at every input scale measured here, so it is not an effect of the input scale that happened to be used.
+
+### What it does not show, and an observation for a follow-up
+
+- One network per setting (seed 1), one sampling interval (20 ms) and one input distribution per task.
+- **The NARMA2 scores of the network with the Hauser settings are unstable across scales** (0.40, 1.26, 0.30,
+  0.29), unlike its capacities, which change smoothly. A check made after measuring, not part of the setup
+  above: its readout reaches an error of about 0.15 on the training part at every scale, against 0.30–1.26 on
+  the test part. The mean of its spring lengths also differs between the training and the test part by
+  0.5–0.85 training standard deviations (median over springs), against 0.24–0.55 for the first network. The
+  NARMA2 input has a mean of 0.25, not 0, so the body is pushed by a constant force on average. The network with
+  the Hauser settings relaxes with a time constant of about 15 s (`2026-11-27-hauser-network.md`), longer than
+  the 4 s washout. One possible reading is that its state still drifts during the training and test parts and
+  the readout does not carry over. This was not tested. The NARMA2 scores of this network, at s = 1 included,
+  should be read with that in mind until a follow-up checks it.

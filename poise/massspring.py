@@ -21,7 +21,7 @@ NumPy call (so no compiler can fuse a multiply and an add). In particular:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -317,3 +317,46 @@ def simulate(net: Network, inputs: np.ndarray, pos_init: np.ndarray | None = Non
         ey = np.subtract(pos[sj, 1], pos[si, 1])
         out[t] = np.sqrt(np.add(np.multiply(ex, ex), np.multiply(ey, ey)))
     return out
+
+
+def halved_step(net: Network) -> Network:
+    """The same network simulated with half the time step and twice the steps per sample."""
+    p = net.params
+    params = replace(p, dt=p.dt / 2.0, steps_per_sample=p.steps_per_sample * 2)
+    return replace(net, params=params)
+
+
+MIN_LENGTH_RATIO = 0.25  # every spring keeps at least this fraction of its rest length
+MAX_STEP_CHANGE = 0.01  # halving the step changes lengths by less than this fraction of the largest stretch
+
+
+@dataclass(frozen=True)
+class Validity:
+    """Validity of one run; see docs/design/2026-12-06-input-scales.md."""
+
+    min_length_ratio: float  # shortest length / rest length, over all springs and samples
+    step_change: float  # largest length change when the step is halved / largest stretch, after the washout
+
+    @property
+    def valid(self) -> bool:
+        return self.min_length_ratio >= MIN_LENGTH_RATIO and self.step_change <= MAX_STEP_CHANGE
+
+
+def validity_from_lengths(lengths: np.ndarray, lengths_half_step: np.ndarray, rest_length: np.ndarray,
+                          washout: int) -> Validity:
+    """Apply the validity rule to the spring lengths of a run and of the same run with half the step."""
+    lengths = np.asarray(lengths, dtype=np.float64)
+    ratio = float(np.min(np.divide(lengths, rest_length)))
+    after = lengths[washout:]
+    largest_stretch = float(np.max(np.abs(np.subtract(after, rest_length))))
+    change = float(np.max(np.abs(np.subtract(after, np.asarray(lengths_half_step)[washout:]))))
+    step_change = change / largest_stretch if largest_stretch > 0.0 else (0.0 if change == 0.0 else np.inf)
+    return Validity(ratio, step_change)
+
+
+def validity(net: Network, inputs: np.ndarray, washout: int,
+             lengths: np.ndarray | None = None) -> Validity:
+    """Simulate (unless ``lengths`` are given) and with half the step, and apply the validity rule."""
+    if lengths is None:
+        lengths = simulate(net, inputs)
+    return validity_from_lengths(lengths, simulate(halved_step(net), inputs), net.rest_length, washout)
