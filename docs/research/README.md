@@ -13,6 +13,7 @@ The numbers below are copied from those records. This page adds no new measureme
 | [`2026-11-27-input-scale-validity.md`](2026-11-27-input-scale-validity.md) | Up to which input scale the model stays physically valid and the 1 ms time step stays accurate |
 | [`2026-11-27-sensing-resolution.md`](2026-11-27-sensing-resolution.md) | How finely a sensor would need to measure deformation to see the signals a readout uses |
 | [`2026-11-28-network-modes.md`](2026-11-28-network-modes.md) | Decay times and frequencies of the two networks, linearised at rest |
+| [`2026-12-07-hauser-narma2-drift.md`](2026-12-07-hauser-narma2-drift.md) | Whether the start-up transient of the network with the Hauser settings affects its NARMA2 scores (a diagnostic, no stored score changed) |
 
 ## Measured results so far
 
