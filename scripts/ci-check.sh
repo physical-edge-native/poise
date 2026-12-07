@@ -6,4 +6,5 @@ cd "$(dirname "$0")/.."
 
 uv sync --locked
 uv run pytest -q
+uv run python scripts/mujoco_fingerprint.py
 echo "ci-check: PASS"

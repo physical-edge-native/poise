@@ -1,0 +1,13 @@
+<!-- A small soft sheet for checking MuJoCo's determinism (#15). Contacts are disabled: the sheet hangs from
+     two pinned corners under gravity and one vertex is pushed sideways by a force the test applies. -->
+<mujoco model="soft_sheet">
+  <option timestep="0.001" integrator="discrete">
+    <flag contact="disable"/>
+  </option>
+  <worldbody>
+    <flexcomp name="sheet" type="grid" count="5 5 1" spacing="0.02 0.02 0.02" dim="2" radius="0.002" mass="0.05">
+      <elasticity elastic2d="both" young="1e6" poisson="0.3" thickness="0.002" damping="0.001"/>
+      <pin id="20 24"/>
+    </flexcomp>
+  </worldbody>
+</mujoco>
