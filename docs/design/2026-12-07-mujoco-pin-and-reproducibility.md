@@ -53,7 +53,7 @@ not checked again for it. CI runs Linux (x86-64), macOS
 
 | | D1: bit-exact per platform | D2: one reference, a stated tolerance |
 |---|---|---|
-| What is stored | one reference result per platform (three) | one reference result (Linux x86-64) |
+| What is stored | one reference result per platform (three; two for the smoke test, see the evidence below) | one reference result (Linux x86-64) |
 | What CI checks | each platform matches its own reference exactly | every platform matches the reference within a tolerance on the **final measures** (for example a readout's error), written before measuring |
 | Strengths | catches any change on any platform; follows the project's rule "bit-exact where possible" | one number per result in the records; a result means the same everywhere |
 | Weaknesses | three references to keep; does not show that platforms agree with each other; a new runner image (new compiler) can break a reference without a real change | needs a tolerance and its reason for each measure; can hide a small real change below the tolerance |
@@ -65,4 +65,17 @@ the mass-spring records already do for readout scores (relative tolerance 1e-7, 
 
 ### Evidence from CI
 
-(Added after the first CI run of this pull request: the fingerprint on each platform.)
+From the first CI run of this pull request (commit `4481388`, GitHub-hosted runners, one run each):
+
+| Platform | Fingerprint (SHA-256 of final positions and velocities) | Lowest vertex z (m) |
+|---|---|---|
+| Linux x86-64 (`ubuntu-latest`) | `58e986f0…65f01d1` | −0.07466990266381841 |
+| Windows x86-64 (`windows-latest`) | `58e986f0…65f01d1` (**same as Linux**) | −0.07466990266381841 |
+| macOS ARM64 (`macos-latest`) | `9826079b…3b47b91dd` (**differs**) | −0.0746699026638185 |
+
+- The two x86-64 platforms agree bit for bit, although their operating systems and compilers differ.
+- macOS on ARM64 differs. After 2000 steps the lowest vertex differs by about 1e-16 m (in the last digit printed),
+  a relative difference of about 1e-15.
+- So for this model, D1 would need **two** references (x86-64 and ARM64), not three. This is one small model with no
+  contacts, so it does not show how far the platforms drift apart in a longer run with contacts, as the foot will
+  have.
