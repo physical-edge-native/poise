@@ -1,0 +1,167 @@
+"""One leg of erg on a vertical rail, with a rigid or a soft foot (MuJoCo).
+
+Setup and reasons: docs/design/2026-12-09-soft-foot-leg-stand.md (#48). The leg's numbers are copied from erg's
+``models/quadruped.xml`` at erg commit adcb170536fbb0fbda8b05df98725b6167399641 (front-left leg); erg's code is not
+imported.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from functools import lru_cache
+
+import mujoco
+import numpy as np
+
+ERG_COMMIT = "adcb170536fbb0fbda8b05df98725b6167399641"
+
+# --- copied from erg's models/quadruped.xml (FL leg) ---
+HIP_MASS = 0.0666
+HIP_INERTIA = "1.84201e-05 1.66386e-05 1.13778e-05 4.3453e-07 -3.44865e-07 7.54392e-08"
+HIP_COM = "-0.00250811 -0.00575135 0.0120646"
+THIGH_MASS = 0.07908
+THIGH_INERTIA = "7.48086e-05 6.35012e-05 1.95068e-05 0 0 1.4019e-05"
+THIGH_COM = "0 -0.0193197 -0.0190835"
+THIGH_LENGTH = 0.095
+SHANK_MASS = 0.0171
+SHANK_INERTIA = "1.90014e-05 1.90581e-05 6.37833e-07 0 0 0"
+SHANK_COM = "0 0 -0.0616959"
+FOOT_OFFSET = 0.100  # knee to foot centre
+FOOT_RADIUS = 0.012
+JOINT_DAMPING, ARMATURE, FRICTIONLOSS = 0.6229, 0.01, 0.05
+KP, TORQUE_LIMIT = 10.0, 2.94
+FLEX_RANGE = (-1.8, 1.8)
+KNEE_RANGE = (-2.6, -0.2)
+FRICTION = "0.8 0.02 0.0001"
+ROBOT_MASS = 0.6689 + 4 * (HIP_MASS + THIGH_MASS + SHANK_MASS)
+
+# --- the stand (docs/design/2026-12-09-soft-foot-leg-stand.md) ---
+MOVING_MASS = ROBOT_MASS / 4.0  # leg plus the rail's carriage
+CARRIAGE_MASS = MOVING_MASS - (HIP_MASS + THIGH_MASS + SHANK_MASS)
+STAND_HIP_FLEX = 0.6  # standing pose: the foot is nearly under the hip
+STAND_KNEE = -1.2
+SOFT_DENSITY = 1100.0  # kg/m^3, silicone-like (to check)
+SOFT_POISSON = 0.45
+SOFT_DAMPING = 0.0005  # material damping of the flex, s (MuJoCo's elasticity damping)
+SOFT_COUNT = 5  # flexcomp ellipsoid resolution
+
+
+def soft_foot_mass() -> float:
+    return SOFT_DENSITY * 4.0 / 3.0 * np.pi * FOOT_RADIUS**3
+
+
+def standing_hip_height() -> float:
+    """Height of the hip above the floor with the rigid foot touching it in the standing pose."""
+    z_knee = THIGH_LENGTH * np.cos(STAND_HIP_FLEX)
+    z_foot = FOOT_OFFSET * np.cos(STAND_HIP_FLEX + STAND_KNEE)
+    return float(z_knee + z_foot + FOOT_RADIUS)
+
+
+@dataclass(frozen=True)
+class Foot:
+    """``young`` is None for erg's rigid sphere, else the soft foot's Young's modulus in Pa."""
+
+    young: float | None = None
+
+    @property
+    def name(self) -> str:
+        return "rigid" if self.young is None else f"soft {self.young / 1e6:g} MPa"
+
+
+def _foot_xml(foot: Foot) -> tuple[str, float]:
+    """MJCF of the foot inside the shank body, and the mass taken from the shank for it."""
+    pos = f"0 0 {-FOOT_OFFSET}"
+    if foot.young is None:
+        return (f'<geom name="foot" type="sphere" pos="{pos}" size="{FOOT_RADIUS}" contype="1" conaffinity="0" '
+                f'friction="{FRICTION}" mass="0"/>'), 0.0
+    m = soft_foot_mass()
+    pins = " ".join(str(i) for i in _socket_vertices())
+    return (f'<flexcomp name="foot" type="ellipsoid" count="{SOFT_COUNT} {SOFT_COUNT} {SOFT_COUNT}" '
+            f'spacing="{2 * FOOT_RADIUS / (SOFT_COUNT - 1)} {2 * FOOT_RADIUS / (SOFT_COUNT - 1)} '
+            f'{2 * FOOT_RADIUS / (SOFT_COUNT - 1)}" dim="3" radius="0.0005" mass="{m}" pos="{pos}">'
+            f'<elasticity young="{foot.young}" poisson="{SOFT_POISSON}" damping="{SOFT_DAMPING}"/>'
+            f'<contact condim="3" friction="{FRICTION}" selfcollide="none" contype="1" conaffinity="0"/>'
+            f'<pin id="{pins}"/></flexcomp>'), m
+
+
+@lru_cache(maxsize=None)
+def _socket_vertices() -> tuple[int, ...]:
+    """Vertices held by the rigid socket: the centre and every vertex above the foot's equator."""
+    xml = (f'<mujoco><worldbody><body name="s"><flexcomp name="f" type="ellipsoid" '
+           f'count="{SOFT_COUNT} {SOFT_COUNT} {SOFT_COUNT}" spacing="{2 * FOOT_RADIUS / (SOFT_COUNT - 1)} '
+           f'{2 * FOOT_RADIUS / (SOFT_COUNT - 1)} {2 * FOOT_RADIUS / (SOFT_COUNT - 1)}" dim="3" radius="0.0005" mass="0.01"/>'
+           f'</body></worldbody></mujoco>')
+    m = mujoco.MjModel.from_xml_string(xml)
+    d = mujoco.MjData(m)
+    mujoco.mj_forward(m, d)
+    p = d.flexvert_xpos
+    centre = int(np.argmin(np.sum(p * p, axis=1)))
+    upper = [int(i) for i in np.flatnonzero(p[:, 2] > 1e-9 * FOOT_RADIUS)]
+    return tuple(sorted({centre, *upper}))
+
+
+def model_xml(foot: Foot, timestep: float, drop: float = 0.0) -> str:
+    """The stand as MJCF. ``drop`` raises the rail's start so the foot starts that far above the floor."""
+    foot_xml, foot_mass = _foot_xml(foot)
+    shank_mass = SHANK_MASS - foot_mass
+    if shank_mass <= 0.0:
+        raise ValueError("the soft foot is heavier than erg's shank")
+    hip_z = standing_hip_height() + drop
+    return f"""<mujoco model="leg_stand">
+  <compiler angle="radian" autolimits="true"/>
+  <option timestep="{timestep}" integrator="discrete"/>
+  <default>
+    <default class="leg">
+      <joint damping="{JOINT_DAMPING}" armature="{ARMATURE}" frictionloss="{FRICTIONLOSS}"/>
+    </default>
+    <position kp="{KP}" forcerange="{-TORQUE_LIMIT} {TORQUE_LIMIT}"/>
+  </default>
+  <worldbody>
+    <geom name="floor" type="plane" size="1 1 0.1" contype="0" conaffinity="1" friction="{FRICTION}"/>
+    <body name="carriage" pos="0 0 {hip_z}">
+      <joint name="rail" type="slide" axis="0 0 1"/>
+      <inertial pos="0 0 0" mass="{CARRIAGE_MASS}" diaginertia="1e-4 1e-4 1e-4"/>
+      <body name="hip">
+        <inertial pos="{HIP_COM}" mass="{HIP_MASS}" fullinertia="{HIP_INERTIA}"/>
+        <body name="thigh" pos="0 0 0">
+          <inertial pos="{THIGH_COM}" mass="{THIGH_MASS}" fullinertia="{THIGH_INERTIA}"/>
+          <joint name="hip_flex" class="leg" axis="0 1 0" range="{FLEX_RANGE[0]} {FLEX_RANGE[1]}"/>
+          <body name="shank" pos="0 0 {-THIGH_LENGTH}">
+            <inertial pos="{SHANK_COM}" mass="{shank_mass}" fullinertia="{SHANK_INERTIA}"/>
+            <joint name="knee" class="leg" axis="0 1 0" range="{KNEE_RANGE[0]} {KNEE_RANGE[1]}"/>
+            <site name="shank_end" pos="0 0 {-FOOT_OFFSET + FOOT_RADIUS}"/>
+            {foot_xml}
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <position name="hip_flex" joint="hip_flex" ctrlrange="{FLEX_RANGE[0]} {FLEX_RANGE[1]}"/>
+    <position name="knee" joint="knee" ctrlrange="{KNEE_RANGE[0]} {KNEE_RANGE[1]}"/>
+  </actuator>
+  <sensor>
+    <accelerometer name="shank_acc" site="shank_end"/>
+    <actuatorfrc name="knee_load" actuator="knee"/>
+  </sensor>
+</mujoco>"""
+
+
+def build(foot: Foot, timestep: float, drop: float = 0.0) -> tuple[mujoco.MjModel, mujoco.MjData]:
+    m = mujoco.MjModel.from_xml_string(model_xml(foot, timestep, drop))
+    d = mujoco.MjData(m)
+    d.qpos[m.joint("hip_flex").qposadr[0]] = STAND_HIP_FLEX
+    d.qpos[m.joint("knee").qposadr[0]] = STAND_KNEE
+    d.ctrl[:] = [STAND_HIP_FLEX, STAND_KNEE]
+    mujoco.mj_forward(m, d)
+    return m, d
+
+
+def contact_normal_force(m: mujoco.MjModel, d: mujoco.MjData) -> float:
+    """Sum of the normal forces of all contacts with the floor."""
+    total = 0.0
+    f = np.zeros(6)
+    for i in range(d.ncon):
+        mujoco.mj_contactForce(m, d, i, f)
+        total += f[0]
+    return total
