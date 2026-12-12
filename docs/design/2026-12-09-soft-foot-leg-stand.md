@@ -103,3 +103,36 @@ reported for both feet side by side. Either outcome (the soft foot softening the
 A readout, any task score, other grounds, a walking robot, the barometers' and accelerometer's own dynamics and
 noise, and wear. A whole-robot model needs erg's model file as a dependency and goes to pena-meta first (decision 5,
 step 4 of the soft-foot design).
+
+## Findings from the first runs (2026-12-12, before any number is reported)
+
+Written by an AI assistant during scheduled night runs on 2026-12-11 and 2026-12-12, while building the model (PR
+#52). **No measured value of the setup above is reported here.** These are problems with the model, and two
+questions they raise. The numbers are from probe runs (Linux, MuJoCo 4.0.1, a 10 mm drop, 1 s).
+
+1. **With MuJoCo's default contact, the soft foot sinks through the floor.** Its free vertices end about 10 mm below
+   the floor, whatever the Young's modulus (0.3 to 100 MPa). The default contact is set as a time constant (20 ms)
+   and is much softer than the material. A finer mesh, a larger vertex radius or a contact margin did not help.
+   Setting the contact as a direct stiffness and damping (`solref="-1e8 -1.2e4"`, about 1e8 N/m, damped close to
+   critical for the carried mass) holds the foot: its vertices stay within 0.1 mm of the floor at 0.5 ms.
+2. **MuJoCo leaves out the mass of the flex vertices pinned to the shank** (3.4 g of the soft foot's 8 g). The model
+   adds it back to the shank, so both feet carry exactly 0.330 kg (a test checks this).
+3. **The soft foot is softer than the Hertz estimate.** A free soft sphere on the floor (12 mm radius, Poisson's
+   ratio 0.45, 0.33 kg on top) is compressed by 2.3, 1.1 and 0.7 mm at 0.3, 1 and 3 MPa. The Hertz formula for a
+   sphere on a rigid plane gives 1.5, 0.68 and 0.33 mm. So the model is 1.5–2.1 times as soft, and a finer mesh
+   (`count` 7) does not close the gap consistently. With the upper half held in a rigid socket, the real foot would
+   be expected to be stiffer than the Hertz estimate, not softer. The coarse mesh (a centre vertex joined to 98
+   surface vertices) is the likely cause. This was not tested further.
+4. **The rigid foot's touch-down cannot be resolved with the stiff contact.** With the same contact as the soft foot,
+   its peak contact force grows as the step shrinks (134, 181, 309 and 791 N at 2, 1, 0.5 and 0.25 ms), so it fails
+   the step check at every step. The contact time of a rigid sphere on a 1e8 N/m floor is far shorter than any of
+   these steps. With MuJoCo's default contact, as in erg's own model, the rigid foot passes (16.2, 16.1 and 16.4 N at
+   2, 1 and 0.5 ms). That default contact is softer than a 3 MPa silicone foot, though: under it the "rigid" foot's
+   peak force is lower than the soft feet's (about 15–36 N). So **which contact model the rigid foot gets decides
+   the comparison**, more than the soft foot does. erg's real foot is a PLA sphere with a rubber cap, whose
+   stiffness is not known.
+5. **The step sizes allowed above are not enough.** At 0.5 ms the 3 MPa foot's peak force still changes by 5 % when
+   the step is halved (limit: 2 %), and at 1–2 ms the 0.3 MPa foot's vertices go about 1.1 mm into the floor (limit:
+   1 mm). Speed: the soft foot runs at about 0.3 times real time at 0.5 ms and 0.16 times at 0.25 ms on one CPU core.
+
+The questions raised by findings 4 and 5 are asked on #48 (level 1). Until they are answered, nothing is measured.

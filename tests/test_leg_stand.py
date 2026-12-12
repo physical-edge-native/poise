@@ -33,3 +33,9 @@ def test_rigid_foot_same_result_twice():
     a = _settle(L.Foot(None), 0.002, 0.3, drop=0.01)
     b = _settle(L.Foot(None), 0.002, 0.3, drop=0.01)
     assert np.array_equal(a[1].qpos, b[1].qpos) and a[2] == b[2]
+
+
+def test_soft_foot_keeps_the_moving_mass():
+    """MuJoCo drops the mass of flex vertices pinned to the shank; build() puts it back."""
+    m, _ = L.build(L.Foot(1e6), 0.001)
+    assert abs(m.body_subtreemass[m.body("carriage").id] - L.MOVING_MASS) < 1e-12
