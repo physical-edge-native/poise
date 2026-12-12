@@ -2,8 +2,8 @@
 
 Date: 2026-12-07. Issue: #15. The maintainer decided on 2026-11-26 to settle this before the next soft body (#11).
 The soft-foot design (`2026-11-27-soft-foot-for-erg.md`, decision 5) makes it the first step of the foot study. This
-record was written by an AI assistant during a scheduled night run. **The choice between D1 and D2 below is the
-maintainer's** and has not been made.
+record was written by an AI assistant during a scheduled night run. **The maintainer chose D1** on 2026-12-11 (see
+"Decision" at the end).
 
 ## Pinned version
 
@@ -79,3 +79,15 @@ From the first CI run of this pull request (commit `4481388`, GitHub-hosted runn
 - So for this model, D1 would need **two** references (x86-64 and ARM64), not three. This is one small model with no
   contacts, so it does not show how far the platforms drift apart in a longer run with contacts, as the foot will
   have.
+
+## Decision (2026-12-11)
+
+The maintainer chose **D1: bit-exact per platform** (relayed on #15 on 2026-12-11; implemented in #50):
+
+- MuJoCo results are checked bit for bit against **one stored reference per architecture**: x86-64 (Linux and Windows
+  in CI) and ARM64 (macOS in CI). For the smoke test these are the fingerprints in the table above, stored in
+  `tests/test_mujoco.py`. A machine of another architecture skips the check with a message.
+- **Reported measures** give the Linux (x86-64) value and state how far the ARM64 value is from it.
+- Moving the MuJoCo version, or a change of CI runner that changes a fingerprint, updates the references in its own
+  pull request, with the reason stated.
+
