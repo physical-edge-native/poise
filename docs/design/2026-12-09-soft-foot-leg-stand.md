@@ -223,8 +223,11 @@ rigid foot on a hard floor.
   the model is 1.5–2.1 times softer than Hertz (finding 3) stands.
 - **Speed**: the soft foot runs at 0.12–0.15 times real time at 0.25 ms on one CPU core, the finer mesh at 0.09. The
   rigid foot runs at about 20 times real time at 0.25 ms.
-- **Determinism**: the same soft-foot run gives the same state bit for bit twice. One reference per architecture is
-  stored in the tests (x86-64 here, ARM64 from CI), as chosen on #15.
+- **Determinism**: the same soft-foot run gives the same state bit for bit twice on each platform. Unlike the smoke
+  test's sheet (#15, PR #47), this model gives **three different results** on Linux x86-64, Windows x86-64 and macOS
+  ARM64 (CI, 2026-12-13). So, under D1 ("bit-exact per platform", #15), the tests store one reference per operating
+  system and architecture, not per architecture. MuJoCo also warns about an ill-conditioned flex solve at touch-down
+  (about 45 ms) on every platform, reported at a different degree of freedom on macOS.
 
 ### What this shows, and what it does not
 

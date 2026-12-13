@@ -14,6 +14,7 @@ from poise import leg_stand as L
 REFERENCES = {
     "Linux-x86-64": "228302cd12df8388343e0750bca5b9061839ea6f5c8386153bdaf0cce9cf27c8",
     "Windows-x86-64": "9290aeedf21aa9f980b0c983c6696ade988207e7455b92d403fb61c43945f59b",
+    "Darwin-arm64": "e8b215f49572e3c9c55e138458d48b5548c9d726184a2cccaf10abb26c1eebb9",
 }
 _ARCH = {"x86_64": "x86-64", "amd64": "x86-64", "arm64": "arm64", "aarch64": "arm64"}
 
