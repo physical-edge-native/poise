@@ -62,13 +62,32 @@ def standing_hip_height() -> float:
 
 @dataclass(frozen=True)
 class Foot:
-    """``young`` is None for erg's rigid sphere, else the soft foot's Young's modulus in Pa."""
+    """``young`` is None for erg's rigid sphere, else the soft foot's Young's modulus in Pa.
+
+    ``contact`` is "stiff" (``CONTACT_SOLREF``, required for the soft foot) or "erg" (MuJoCo's default contact, as in
+    erg's model; rigid foot only). ``count`` is the soft foot's mesh resolution.
+    """
 
     young: float | None = None
+    contact: str = "stiff"
+    count: int = SOFT_COUNT
+
+    def __post_init__(self):
+        if self.contact not in ("stiff", "erg"):
+            raise ValueError(self.contact)
+        if self.young is not None and self.contact != "stiff":
+            raise ValueError("the soft foot needs the stiff contact (record, finding 1)")
 
     @property
     def name(self) -> str:
-        return "rigid" if self.young is None else f"soft {self.young / 1e6:g} MPa"
+        if self.young is None:
+            return f"rigid, {'erg' if self.contact == 'erg' else 'stiff'} contact"
+        mesh = "" if self.count == SOFT_COUNT else f", mesh {self.count}"
+        return f"soft {self.young / 1e6:g} MPa{mesh}"
+
+    @property
+    def solref_attr(self) -> str:
+        return f' solref="{CONTACT_SOLREF}"' if self.contact == "stiff" else ""
 
 
 def _foot_xml(foot: Foot) -> tuple[str, float]:
@@ -76,12 +95,12 @@ def _foot_xml(foot: Foot) -> tuple[str, float]:
     pos = f"0 0 {-FOOT_OFFSET}"
     if foot.young is None:
         return (f'<geom name="foot" type="sphere" pos="{pos}" size="{FOOT_RADIUS}" contype="1" conaffinity="0" '
-                f'friction="{FRICTION}" solref="{CONTACT_SOLREF}" mass="0"/>'), 0.0
+                f'friction="{FRICTION}"{foot.solref_attr} mass="0"/>'), 0.0
     m = soft_foot_mass()
-    pins = " ".join(str(i) for i in _socket_vertices())
-    return (f'<flexcomp name="foot" type="ellipsoid" count="{SOFT_COUNT} {SOFT_COUNT} {SOFT_COUNT}" '
-            f'spacing="{2 * FOOT_RADIUS / (SOFT_COUNT - 1)} {2 * FOOT_RADIUS / (SOFT_COUNT - 1)} '
-            f'{2 * FOOT_RADIUS / (SOFT_COUNT - 1)}" dim="3" radius="0.0005" mass="{m}" pos="{pos}">'
+    pins = " ".join(str(i) for i in _socket_vertices(foot.count))
+    c, sp = foot.count, 2 * FOOT_RADIUS / (foot.count - 1)
+    return (f'<flexcomp name="foot" type="ellipsoid" count="{c} {c} {c}" spacing="{sp} {sp} {sp}" dim="3" '
+            f'radius="0.0005" mass="{m}" pos="{pos}">'
             f'<elasticity young="{foot.young}" poisson="{SOFT_POISSON}" damping="{SOFT_DAMPING}"/>'
             f'<contact condim="3" friction="{FRICTION}" solref="{CONTACT_SOLREF}" selfcollide="none" contype="1" '
             f'conaffinity="0"/>'
@@ -89,11 +108,11 @@ def _foot_xml(foot: Foot) -> tuple[str, float]:
 
 
 @lru_cache(maxsize=None)
-def _socket_vertices() -> tuple[int, ...]:
+def _socket_vertices(count: int = SOFT_COUNT) -> tuple[int, ...]:
     """Vertices held by the rigid socket: the centre and every vertex above the foot's equator."""
+    sp = 2 * FOOT_RADIUS / (count - 1)
     xml = (f'<mujoco><worldbody><body name="s"><flexcomp name="f" type="ellipsoid" '
-           f'count="{SOFT_COUNT} {SOFT_COUNT} {SOFT_COUNT}" spacing="{2 * FOOT_RADIUS / (SOFT_COUNT - 1)} '
-           f'{2 * FOOT_RADIUS / (SOFT_COUNT - 1)} {2 * FOOT_RADIUS / (SOFT_COUNT - 1)}" dim="3" radius="0.0005" mass="0.01"/>'
+           f'count="{count} {count} {count}" spacing="{sp} {sp} {sp}" dim="3" radius="0.0005" mass="0.01"/>'
            f'</body></worldbody></mujoco>')
     m = mujoco.MjModel.from_xml_string(xml)
     d = mujoco.MjData(m)
@@ -104,8 +123,12 @@ def _socket_vertices() -> tuple[int, ...]:
     return tuple(sorted({centre, *upper}))
 
 
-def model_xml(foot: Foot, timestep: float, drop: float = 0.0, extra_shank_mass: float = 0.0) -> str:
-    """The stand as MJCF. ``drop`` raises the rail's start so the foot starts that far above the floor."""
+def model_xml(foot: Foot, timestep: float, drop: float = 0.0, extra_shank_mass: float = 0.0,
+              held: bool = False) -> str:
+    """The stand as MJCF. ``drop`` raises the rail's start so the foot starts that far above the floor.
+
+    ``held`` fixes the carriage at its height (no rail joint), for the step cycles (record, change 4).
+    """
     foot_xml, foot_mass = _foot_xml(foot)
     shank_mass = SHANK_MASS - foot_mass + extra_shank_mass
     if shank_mass <= 0.0:
@@ -121,9 +144,9 @@ def model_xml(foot: Foot, timestep: float, drop: float = 0.0, extra_shank_mass: 
     <position kp="{KP}" forcerange="{-TORQUE_LIMIT} {TORQUE_LIMIT}"/>
   </default>
   <worldbody>
-    <geom name="floor" type="plane" size="1 1 0.1" contype="0" conaffinity="1" friction="{FRICTION}" solref="{CONTACT_SOLREF}"/>
+    <geom name="floor" type="plane" size="1 1 0.1" contype="0" conaffinity="1" friction="{FRICTION}"{foot.solref_attr}/>
     <body name="carriage" pos="0 0 {hip_z}">
-      <joint name="rail" type="slide" axis="0 0 1"/>
+      {'' if held else '<joint name="rail" type="slide" axis="0 0 1"/>'}
       <inertial pos="0 0 0" mass="{CARRIAGE_MASS}" diaginertia="1e-4 1e-4 1e-4"/>
       <body name="hip">
         <inertial pos="{HIP_COM}" mass="{HIP_MASS}" fullinertia="{HIP_INERTIA}"/>
@@ -158,9 +181,10 @@ def _missing_mass(foot: Foot) -> float:
     return MOVING_MASS - float(m.body_subtreemass[m.body("carriage").id])
 
 
-def build(foot: Foot, timestep: float, drop: float = 0.0) -> tuple[mujoco.MjModel, mujoco.MjData]:
+def build(foot: Foot, timestep: float, drop: float = 0.0,
+          held: bool = False) -> tuple[mujoco.MjModel, mujoco.MjData]:
     """The stand with the leg in the standing pose; the moving mass is exactly MOVING_MASS for both feet."""
-    m = mujoco.MjModel.from_xml_string(model_xml(foot, timestep, drop, _missing_mass(foot)))
+    m = mujoco.MjModel.from_xml_string(model_xml(foot, timestep, drop, _missing_mass(foot), held))
     d = mujoco.MjData(m)
     d.qpos[m.joint("hip_flex").qposadr[0]] = STAND_HIP_FLEX
     d.qpos[m.joint("knee").qposadr[0]] = STAND_KNEE
