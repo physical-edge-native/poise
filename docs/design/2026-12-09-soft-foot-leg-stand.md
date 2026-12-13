@@ -136,3 +136,33 @@ questions they raise. The numbers are from probe runs (Linux, MuJoCo 4.0.1, a 10
    1 mm). Speed: the soft foot runs at about 0.3 times real time at 0.5 ms and 0.16 times at 0.25 ms on one CPU core.
 
 The questions raised by findings 4 and 5 are asked on #48 (level 1). Until they are answered, nothing is measured.
+
+## Changes to the setup after the first runs (2026-12-13, before any reported number)
+
+The coordinator answered the two questions on #48 on 2026-12-12 (Q1 A, Q2 A). These changes were written and committed
+**before any reported number was computed**. The reason for each is the 2026-12-12 probe runs above.
+
+1. **Floor contact.** The soft foot uses a direct contact stiffness and damping (`solref="-1e8 -1.2e4"`, finding 1).
+   **The rigid foot is reported under two contacts, side by side** (coordinator, Q1 A):
+   - (i) **erg's contact**: MuJoCo's default contact, as in erg's own model;
+   - (ii) **the stiff contact**: the same as the soft foot's.
+
+   Neither is the reference. **The difference between (i) and (ii) is the share of the result that comes from
+   contact modelling**, not from the foot, and must be read next to every comparison with the soft foot. Where (ii)'s
+   peaks fail the step check they are reported as "not resolved (depends on the step)". A thin soft layer for erg's
+   rubber cap (option D) waits for a measurement of the cap and is a limit of this study.
+2. **Time steps** (coordinator, Q2 A): the candidates are 2, 1, 0.5 and **0.25 ms**; the step check compares each with
+   half of it (down to **0.125 ms**, used for the check only). The limits are unchanged (2 % on the peaks, 0.5 % on the
+   resting force, 1 mm penetration). Each foot and contact gets the largest candidate step that passes for all of its
+   runs. If none passes, that is the result.
+3. **Hertz note.** Every soft-foot number is reported next to the note that the model is 1.5–2.1 times softer than
+   the Hertz estimate (finding 3). **One extra run with a finer mesh** (`count` 7 instead of 5, the 1 MPa foot,
+   the 10 mm drop) shows whether the gap closes. It is reported separately and does not replace the main runs.
+4. **Steps with the carriage held** (a modelling choice by the AI assistant, level 0). On a free rail, lifting the
+   only foot would let the carriage fall freely. For the step cycles the carriage is therefore held at its standing
+   height, and the foot follows erg's gait path in place: on the floor for half of the 0.45 s period, then lifted by
+   12 mm along a half sine and set down again (erg `erg/gait.py` at erg commit
+   `1355c5c4708971af971f319d3315ee0c20906f03`, `PERIOD` and `STEP_HEIGHT`, at zero forward speed). The touch-down
+   load then comes from the leg's own motion, not from the carried weight. Drops and stance cycles keep the free
+   rail. erg's leg values at that commit are the same as at `adcb170`.
+5. **Measured duration**: drops 1 s each; stance cycles 3 s (after 0.5 s of settling); steps 5 cycles (2.25 s).
