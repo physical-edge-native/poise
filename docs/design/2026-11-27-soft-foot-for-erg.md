@@ -13,8 +13,9 @@ controller would otherwise have to compute or could not sense? And separately: d
 mechanically (impact absorption, stability) even without a readout?
 
 This connects poise to the Physical-Edge Native Architecture's direction for robots: part of the computation
-for the policy is done by the body and by a group of cheap microcontrollers, without a GPU and without
-cameras.
+for the policy is done by the body and by a group of cheap microcontrollers. This foot uses no camera, for cost
+and because it senses its own contact; that is a condition of poise's design, not a principle of PENA (pena-meta
+`decisions/2026-12-11-vision.md`; wording changed on 2026-12-13, #53).
 
 ## Constraints (from the maintainer, 2026-11-27)
 
