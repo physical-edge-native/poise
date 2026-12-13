@@ -103,3 +103,142 @@ reported for both feet side by side. Either outcome (the soft foot softening the
 A readout, any task score, other grounds, a walking robot, the barometers' and accelerometer's own dynamics and
 noise, and wear. A whole-robot model needs erg's model file as a dependency and goes to pena-meta first (decision 5,
 step 4 of the soft-foot design).
+
+## Findings from the first runs (2026-12-12, before any number is reported)
+
+Written by an AI assistant during scheduled night runs on 2026-12-11 and 2026-12-12, while building the model (PR
+#52). **No measured value of the setup above is reported here.** These are problems with the model, and two
+questions they raise. The numbers are from probe runs (Linux, MuJoCo 4.0.1, a 10 mm drop, 1 s).
+
+1. **With MuJoCo's default contact, the soft foot sinks through the floor.** Its free vertices end about 10 mm below
+   the floor, whatever the Young's modulus (0.3 to 100 MPa). The default contact is set as a time constant (20 ms)
+   and is much softer than the material. A finer mesh, a larger vertex radius or a contact margin did not help.
+   Setting the contact as a direct stiffness and damping (`solref="-1e8 -1.2e4"`, about 1e8 N/m, damped close to
+   critical for the carried mass) holds the foot: its vertices stay within 0.1 mm of the floor at 0.5 ms.
+2. **MuJoCo leaves out the mass of the flex vertices pinned to the shank** (3.4 g of the soft foot's 8 g). The model
+   adds it back to the shank, so both feet carry exactly 0.330 kg (a test checks this).
+3. **The soft foot is softer than the Hertz estimate.** A free soft sphere on the floor (12 mm radius, Poisson's
+   ratio 0.45, 0.33 kg on top) is compressed by 2.3, 1.1 and 0.7 mm at 0.3, 1 and 3 MPa. The Hertz formula for a
+   sphere on a rigid plane gives 1.5, 0.68 and 0.33 mm. So the model is 1.5–2.1 times as soft, and a finer mesh
+   (`count` 7) does not close the gap consistently. With the upper half held in a rigid socket, the real foot would
+   be expected to be stiffer than the Hertz estimate, not softer. The coarse mesh (a centre vertex joined to 98
+   surface vertices) is the likely cause. This was not tested further.
+4. **The rigid foot's touch-down cannot be resolved with the stiff contact.** With the same contact as the soft foot,
+   its peak contact force grows as the step shrinks (134, 181, 309 and 791 N at 2, 1, 0.5 and 0.25 ms), so it fails
+   the step check at every step. The contact time of a rigid sphere on a 1e8 N/m floor is far shorter than any of
+   these steps. With MuJoCo's default contact, as in erg's own model, the rigid foot passes (16.2, 16.1 and 16.4 N at
+   2, 1 and 0.5 ms). That default contact is softer than a 3 MPa silicone foot, though: under it the "rigid" foot's
+   peak force is lower than the soft feet's (about 15–36 N). So **which contact model the rigid foot gets decides
+   the comparison**, more than the soft foot does. erg's real foot is a PLA sphere with a rubber cap, whose
+   stiffness is not known.
+5. **The step sizes allowed above are not enough.** At 0.5 ms the 3 MPa foot's peak force still changes by 5 % when
+   the step is halved (limit: 2 %), and at 1–2 ms the 0.3 MPa foot's vertices go about 1.1 mm into the floor (limit:
+   1 mm). Speed: the soft foot runs at about 0.3 times real time at 0.5 ms and 0.16 times at 0.25 ms on one CPU core.
+
+The questions raised by findings 4 and 5 are asked on #48 (level 1). Until they are answered, nothing is measured.
+
+## Changes to the setup after the first runs (2026-12-13, before any reported number)
+
+The coordinator answered the two questions on #48 on 2026-12-12 (Q1 A, Q2 A). These changes were written and committed
+**before any reported number was computed**. The reason for each is the 2026-12-12 probe runs above.
+
+1. **Floor contact.** The soft foot uses a direct contact stiffness and damping (`solref="-1e8 -1.2e4"`, finding 1).
+   **The rigid foot is reported under two contacts, side by side** (coordinator, Q1 A):
+   - (i) **erg's contact**: MuJoCo's default contact, as in erg's own model;
+   - (ii) **the stiff contact**: the same as the soft foot's.
+
+   Neither is the reference. **The difference between (i) and (ii) is the share of the result that comes from
+   contact modelling**, not from the foot, and must be read next to every comparison with the soft foot. Where (ii)'s
+   peaks fail the step check they are reported as "not resolved (depends on the step)". A thin soft layer for erg's
+   rubber cap (option D) waits for a measurement of the cap and is a limit of this study.
+2. **Time steps** (coordinator, Q2 A): the candidates are 2, 1, 0.5 and **0.25 ms**; the step check compares each with
+   half of it (down to **0.125 ms**, used for the check only). The limits are unchanged (2 % on the peaks, 0.5 % on the
+   resting force, 1 mm penetration). Each foot and contact gets the largest candidate step that passes for all of its
+   runs. If none passes, that is the result.
+3. **Hertz note.** Every soft-foot number is reported next to the note that the model is 1.5–2.1 times softer than
+   the Hertz estimate (finding 3). **One extra run with a finer mesh** (`count` 7 instead of 5, the 1 MPa foot,
+   the 10 mm drop) shows whether the gap closes. It is reported separately and does not replace the main runs.
+4. **Steps with the carriage held** (a modelling choice by the AI assistant, level 0). On a free rail, lifting the
+   only foot would let the carriage fall freely. For the step cycles the carriage is therefore held at its standing
+   height, and the foot follows erg's gait path in place: on the floor for half of the 0.45 s period, then lifted by
+   12 mm along a half sine and set down again (erg `erg/gait.py` at erg commit
+   `1355c5c4708971af971f319d3315ee0c20906f03`, `PERIOD` and `STEP_HEIGHT`, at zero forward speed). The touch-down
+   load then comes from the leg's own motion, not from the carried weight. Drops and stance cycles keep the free
+   rail. erg's leg values at that commit are the same as at `adcb170`.
+5. **Measured duration**: drops 1 s each; stance cycles 3 s (after 0.5 s of settling); steps 5 cycles (2.25 s).
+
+## Results (2026-12-13)
+
+Measured on 2026-12-13 with `uv run python scripts/measure_leg_stand.py --jobs 4` (Linux x86-64, MuJoCo 4.0.1).
+Nothing in the setup and its changes above was altered after measuring.
+
+### The step check: only the rigid foot under erg's contact passes
+
+Largest change of a peak (contact force, shank acceleration, knee torque) when the step is halved from 0.25 ms to
+0.125 ms. Bold: above the 2 % limit (or the 0.5 % limit on the resting force). Every run was valid (no soft-foot
+element below 10 % of its volume, no vertex more than 1 mm below the floor) at 0.25 and 0.125 ms.
+
+| Foot | drop 5 mm | drop 10 mm | drop 20 mm | stance cycle 0.5 s | stance cycle 1 s | steps |
+|---|---|---|---|---|---|---|
+| rigid, erg's contact | 0.1 % | 0.2 % | 1.1 % | 1.1 % | 0.3 % | 0.1 % |
+| rigid, stiff contact | **11.8 %** | **16.1 %** | **52.5 %** | **27.0 %** | **21.8 %** | **42.8 %** |
+| soft 0.3 MPa | **2.0 %** | **3.1 %** | **2.1 %** | **14.5 %** | **2.1 %** | **30.4 %** |
+| soft 1 MPa | 1.6 % | **4.0 %** | **4.4 %** | **2.4 %** | 1.7 % | **18.6 %** |
+| soft 3 MPa | **2.9 %** | **3.8 %** | **4.6 %** | 1.8 % | **2.1 %** | **10.7 %** |
+
+At the larger steps (2, 1 and 0.5 ms) the soft feet and the rigid foot under the stiff contact change by more still,
+and the 0.3 MPa foot broke the validity rule in some drops (vertices more than 1 mm below the floor) at 2 and 1 ms.
+The rigid foot under erg's contact needs 0.25 ms too: at 0.5 ms its peaks change by up to 3.1 %.
+
+**So, by the record's own rule, no soft-foot value is reported.** With MuJoCo 4.0.1's flex at this size and load,
+and the stiff contact the soft foot needs, the touch-down peaks do not converge down to 0.25 ms. They change most in
+the step cycles (11–30 %), where the foot touches down repeatedly under the servo's own motion, and least in the
+drops (1.6–4.6 %). The rigid foot under the same stiff contact does not converge either (12–53 %), so the cause is
+the stiff contact with this time step, not the soft material alone.
+
+### The rigid foot under erg's contact (resolved, 0.25 ms)
+
+| Motion | Peak contact force (N) | Peak shank acceleration (m/s²) | Peak knee torque (N·m) | Resting force (N) | Settling time (s) | Deepest point below the floor (mm) |
+|---|---|---|---|---|---|---|
+| drop 5 mm | 12.75 | 40.8 | 0.131 | 3.237 | 0.168 | 2.30 |
+| drop 10 mm | 16.79 | 53.8 | 0.138 | 3.237 | 0.193 | 3.25 |
+| drop 20 mm | 22.32 | 71.6 | 0.151 | 3.237 | 0.222 | 4.48 |
+| stance cycle 0.5 s | 5.53 | 17.0 | 1.739 | | | 0.14 |
+| stance cycle 1 s | 4.80 | 14.7 | 1.193 | | | 0.14 |
+| steps | 0.14 | 11.5 | 1.291 | | | 0.00 |
+
+The resting force equals the carried weight (3.237 N), as the record's check requires. Under erg's default contact the
+"rigid" sphere goes **2.3–4.5 mm into the floor** in the drops. This is the default contact's softness, and it is
+the reason why this foot's peaks are lower than the stiff-contact ones. These numbers describe erg's model, not a
+rigid foot on a hard floor.
+
+### Other observations
+
+- **Deformation of the soft feet** (largest over all motions at 0.25 ms, for scale only, from runs that did not pass
+  the step check): the largest vertex displacement relative to the socket is 7.1, 3.6 and 2.0 mm at 0.3, 1 and 3 MPa,
+  and the foot's volume changes by up to 15 %, 3.6 % and 1.1 %. The 0.3 MPa foot (12 mm radius) deforms by more than
+  half its radius, and one of its elements shrinks to 34 % of its volume.
+- **Finer mesh** (`count` 7, 1 MPa, 10 mm drop, 0.25 ms): the largest displacement is 2.7 mm and the volume change
+  2.0 %. It was not step-checked, so it does not answer whether the gap to the Hertz estimate closes. The note that
+  the model is 1.5–2.1 times softer than Hertz (finding 3) stands.
+- **Speed**: the soft foot runs at 0.12–0.15 times real time at 0.25 ms on one CPU core, the finer mesh at 0.09. The
+  rigid foot runs at about 20 times real time at 0.25 ms.
+- **Determinism**: the same soft-foot run gives the same state bit for bit twice on each platform. Unlike the smoke
+  test's sheet (#15, PR #47), this model gives **three different results** on Linux x86-64, Windows x86-64 and macOS
+  ARM64 (CI, 2026-12-13). So, under D1 ("bit-exact per platform", #15), the tests store one reference per operating
+  system and architecture, not per architecture. MuJoCo also warns about an ill-conditioned flex solve at touch-down
+  (about 45 ms) on every platform, reported at a different degree of freedom on macOS.
+
+### What this shows, and what it does not
+
+- The study's question at this step was whether the soft foot can be simulated stably, deterministically and fast
+  enough. It is **deterministic and stable** (valid at 0.25 ms in every run), but its touch-down peaks are **not
+  resolved** at any step that was tried, and it runs at about one seventh of real time. So it is not yet a basis for
+  comparing impact numbers with the rigid foot.
+- The rigid foot's numbers depend on the contact model far more than on anything else measured here: at 0.25 ms its
+  peak contact force under the stiff contact is 27–47 times that under erg's contact in the drops and stance cycles
+  (for example 791 N against 16.8 N in the 10 mm drop; the stiff-contact values are themselves not resolved). The comparison asked for
+  in the soft-foot design therefore needs a contact model that is resolved for both feet before it means anything.
+- Not shown: whether a smaller step (0.0625 ms), MuJoCo's other contact settings (`solimp`, a softer but still
+  non-tunnelling stiffness), a finer mesh, or another integrator would converge. Each is a candidate for a follow-up.
+  So is a soft layer for erg's rubber cap, once the cap is measured (March 2027 at the earliest).
